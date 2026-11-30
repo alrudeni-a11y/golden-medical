@@ -5,7 +5,7 @@ declare(strict_types=1);
  * إنشاء الجداول وترقيتها. يعمل تلقائياً عند أول زيارة بعد كل تحديث.
  * الجداول مكتوبة بصيغة MySQL وتُحوَّل تلقائياً إلى SQLite للتجربة المحلية.
  */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 const SCHEMA_SQL = [
     'settings' => 'CREATE TABLE IF NOT EXISTS settings (
@@ -19,6 +19,8 @@ const SCHEMA_SQL = [
         role VARCHAR(20) NOT NULL DEFAULT \'RECEPTION\',
         active TINYINT NOT NULL DEFAULT 1,
         last_login DATETIME NULL,
+        reset_hash VARCHAR(64) NULL,
+        reset_expires DATETIME NULL,
         created_at DATETIME NOT NULL)',
     'branches' => 'CREATE TABLE IF NOT EXISTS branches (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -111,6 +113,15 @@ function ddl(string $sql): string
     return str_replace(' UNSIGNED', '', $sql);
 }
 
+function column_exists(string $table, string $column): bool
+{
+    if (db_driver() === 'sqlite') {
+        foreach (all("PRAGMA table_info($table)") as $c) if ($c['name'] === $column) return true;
+        return false;
+    }
+    return (bool)one("SHOW COLUMNS FROM `$table` LIKE " . db()->quote($column));
+}
+
 function install_schema(): void
 {
     foreach (SCHEMA_SQL as $sql) {
@@ -126,6 +137,12 @@ function run_migrations(): void
     install_schema();
     if ((int)val('SELECT COUNT(*) FROM specialties') === 0) seed_content();
     if ($from < 2) migrate_staff_photos();
+    if ($from < 3) {
+        // v3: استعادة كلمة المرور
+        foreach (['reset_hash' => 'VARCHAR(64) NULL', 'reset_expires' => 'DATETIME NULL'] as $col => $type) {
+            if (!column_exists('users', $col)) db()->exec("ALTER TABLE users ADD COLUMN $col $type");
+        }
+    }
     save_setting('schema_version', (string)SCHEMA_VERSION);
 }
 

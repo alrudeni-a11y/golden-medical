@@ -23,10 +23,75 @@ route('POST', '/admin/login', function () {
     session_regenerate_id(true);
     $_SESSION['uid'] = (int)$u['id'];
     unset($_SESSION['login_fails']);
-    q('UPDATE users SET last_login = ? WHERE id = ?', [date('Y-m-d H:i:s'), $u['id']]);
+    q('UPDATE users SET last_login = ?, reset_hash = NULL, reset_expires = NULL WHERE id = ?', [date('Y-m-d H:i:s'), $u['id']]);
     $to = $_SESSION['after_login'] ?? '/admin';
     unset($_SESSION['after_login']);
     redirect(str_starts_with($to, '/admin') ? $to : '/admin');
+});
+
+/* ================= استعادة كلمة المرور ================= */
+function send_mail(string $to, string $subject, string $body): bool
+{
+    $host = preg_replace('/^www\./', '', parse_url(base_url(), PHP_URL_HOST) ?: 'localhost');
+    $headers = 'From: =?UTF-8?B?' . base64_encode(setting('site_name')) . "?= <no-reply@$host>\r\n"
+        . "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit";
+    try { return (bool)@mail($to, '=?UTF-8?B?' . base64_encode($subject) . '?=', $body, $headers); }
+    catch (Throwable $e) { error_log('[GMC mail] ' . $e->getMessage()); return false; }
+}
+
+route('GET', '/admin/forgot', function () {
+    if (current_user()) redirect('/admin');
+    render('admin/forgot', [], 'استعادة كلمة المرور');
+});
+
+route('POST', '/admin/forgot', function () {
+    $_SESSION['reset_reqs'] = array_filter($_SESSION['reset_reqs'] ?? [], fn($t) => $t > time() - 3600);
+    $email = mb_strtolower(post('email'));
+    if (count($_SESSION['reset_reqs']) < 3 && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $_SESSION['reset_reqs'][] = time();
+        $u = one('SELECT id, name, email, reset_expires FROM users WHERE email = ? AND active = 1', [$email]);
+        // رابط واحد كل دقيقتين على الأكثر لكل حساب
+        if ($u && (!$u['reset_expires'] || strtotime($u['reset_expires']) < time() + 3600 - 120)) {
+            $token = bin2hex(random_bytes(32));
+            update('users', (int)$u['id'], ['reset_hash' => hash('sha256', $token), 'reset_expires' => date('Y-m-d H:i:s', time() + 3600)]);
+            $link = base_url() . '/admin/reset/' . $token;
+            send_mail($u['email'], 'استعادة كلمة المرور – ' . setting('site_name'),
+                "مرحباً {$u['name']}،\n\nطُلبت استعادة كلمة المرور لحسابك في لوحة تحكم " . setting('site_name') . ".\n"
+                . "لتعيين كلمة مرور جديدة افتح الرابط التالي (صالح لمدة ساعة واحدة ولمرة واحدة):\n\n$link\n\n"
+                . "إن لم تطلب ذلك فتجاهل هذه الرسالة، ولن يتغيّر شيء.");
+        }
+    }
+    // نفس الرسالة دائماً حتى لا يُعرف إن كان البريد مسجّلاً
+    flash('إن كان البريد مسجّلاً لدينا فستصلك رسالة فيها رابط لتعيين كلمة مرور جديدة خلال دقائق. تحقّق من صندوق الرسائل غير المرغوبة أيضاً.');
+    redirect('/admin/login');
+});
+
+function reset_user(string $token): ?array
+{
+    if (!preg_match('/^[a-f0-9]{64}$/', $token)) return null;
+    return one('SELECT id, name, email FROM users WHERE reset_hash = ? AND reset_expires > ? AND active = 1',
+        [hash('sha256', $token), date('Y-m-d H:i:s')]);
+}
+
+route('GET', '/admin/reset/{token}', function (string $token) {
+    $u = reset_user($token);
+    if (!$u) { flash('الرابط غير صالح أو انتهت صلاحيته. اطلب رابطاً جديداً.', 'error'); redirect('/admin/forgot'); }
+    header('Referrer-Policy: no-referrer');
+    render('admin/reset', ['u' => $u, 'token' => $token], 'كلمة مرور جديدة');
+});
+
+route('POST', '/admin/reset/{token}', function (string $token) {
+    $u = reset_user($token);
+    if (!$u) { flash('الرابط غير صالح أو انتهت صلاحيته. اطلب رابطاً جديداً.', 'error'); redirect('/admin/forgot'); }
+    $p = $_POST['password'] ?? '';
+    if (!is_string($p) || mb_strlen($p) < 8 || $p !== ($_POST['confirm'] ?? null)) {
+        flash('كلمة المرور 8 أحرف على الأقل، ويجب أن تتطابق مع التأكيد.', 'error');
+        redirect('/admin/reset/' . $token);
+    }
+    update('users', (int)$u['id'], ['password_hash' => password_hash($p, PASSWORD_DEFAULT), 'reset_hash' => null, 'reset_expires' => null]);
+    unset($_SESSION['login_fails']);
+    flash('تم تعيين كلمة المرور الجديدة. سجّل الدخول الآن.');
+    redirect('/admin/login');
 });
 
 route('POST', '/admin/logout', function () {

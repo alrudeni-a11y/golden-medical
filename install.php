@@ -54,6 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         @chmod($target, 0600);
         install_schema();
         seed_content();
+        migrate_staff_photos();
         save_setting('schema_version', (string)SCHEMA_VERSION);
         insert('users', ['name' => post('name'), 'email' => $email, 'password_hash' => password_hash($_POST['password'], PASSWORD_DEFAULT),
             'role' => 'ADMIN', 'active' => 1, 'created_at' => date('Y-m-d H:i:s')]);

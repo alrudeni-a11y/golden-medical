@@ -12,18 +12,25 @@ foreach ($doctors as $d) if ($d['specialty_slug']) $fspecs[$d['specialty_slug']]
 <?php if (!$doctors): ?><div class="empty-state">سيتم إضافة الأطباء قريباً.</div><?php endif; ?>
 <div class="docs" id="docGrid">
   <?php foreach ($doctors as $i => $d):
-      $initial = mb_substr(trim(preg_replace('/^د\.\s*/u', '', $d['name'])), 0, 1);
-      $short = trim(preg_replace('/^د\.\s*/u', '', $d['name']));
-      $short = explode(' ', $short)[0]; ?>
+      $plain = trim(preg_replace('/^د\.\s*/u', '', $d['name']));
+      $short = explode(' ', $plain)[0]; ?>
   <article class="doc" data-s="<?= e($d['specialty_slug']) ?>">
-    <div class="doc-top">
-      <span class="ava" style="background:linear-gradient(145deg,<?= $colors[$i % 6] ?>,<?= $colors[($i + 2) % 6] ?>)"><?php if ($d['photo']): ?><img src="<?= e($d['photo']) ?>" alt="<?= e($d['name']) ?>" loading="lazy"><?php else: ?><?= e($initial) ?><?php endif; ?></span>
-      <div><h4><?= e($d['name']) ?></h4><small><?= e($d['title']) ?><?= $d['branch_name'] ? ' · ' . e($d['branch_name']) : '' ?></small></div>
+    <div class="doc-photo"<?= $d['photo'] ? '' : ' style="background:linear-gradient(160deg,' . $colors[$i % 6] . ',' . $colors[($i + 2) % 6] . ')"' ?>>
+      <?php if ($d['specialty_name']): ?><span class="doc-tag"><?= e($d['specialty_name']) ?></span><?php endif; ?>
+      <?php if ($d['photo']): ?>
+        <img src="<?= e($d['photo']) ?>" alt="<?= e($d['name']) ?>" loading="lazy" width="420" height="506">
+      <?php else: ?>
+        <span class="doc-initial"><?= e(mb_substr($plain, 0, 1)) ?></span>
+      <?php endif; ?>
     </div>
-    <?php if ($d['bio']): ?><p style="color:var(--muted);font-size:.88rem"><?= e(mb_strimwidth($d['bio'], 0, 140, '…')) ?></p><?php endif; ?>
-    <?php if ($d['bookable']): ?>
-    <a class="btn btn-line" href="/book?d=<?= (int)$d['id'] ?>"><?= icon('cal', 18) ?> احجز مع <?= e($short) ?></a>
-    <?php endif; ?>
+    <div class="doc-body">
+      <h4><?= e($d['name']) ?></h4>
+      <small><?= e($d['title']) ?><?= $d['branch_name'] ? ' · ' . e($d['branch_name']) : '' ?></small>
+      <?php if ($d['bio']): ?><p><?= e(mb_strimwidth($d['bio'], 0, 140, '…')) ?></p><?php endif; ?>
+      <?php if ($d['bookable']): ?>
+      <a class="btn btn-line" href="/book?d=<?= (int)$d['id'] ?>"><?= icon('cal', 18) ?> احجز مع <?= e($short) ?></a>
+      <?php endif; ?>
+    </div>
   </article>
   <?php endforeach; ?>
 </div>

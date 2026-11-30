@@ -5,7 +5,7 @@ declare(strict_types=1);
  * إنشاء الجداول وترقيتها. يعمل تلقائياً عند أول زيارة بعد كل تحديث.
  * الجداول مكتوبة بصيغة MySQL وتُحوَّل تلقائياً إلى SQLite للتجربة المحلية.
  */
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 const SCHEMA_SQL = [
     'settings' => 'CREATE TABLE IF NOT EXISTS settings (
@@ -122,8 +122,10 @@ function install_schema(): void
 function run_migrations(): void
 {
     if ((int)setting('schema_version') >= SCHEMA_VERSION) return;
+    $from = (int)setting('schema_version');
     install_schema();
     if ((int)val('SELECT COUNT(*) FROM specialties') === 0) seed_content();
+    if ($from < 2) migrate_staff_photos();
     save_setting('schema_version', (string)SCHEMA_VERSION);
 }
 
@@ -166,4 +168,57 @@ function seed_content(): void
     foreach ($docs as $i => [$name, $title, $spec, $g]) {
         insert('doctors', ['name' => $name, 'title' => $title, 'specialty_id' => $ids[$spec], 'branch_id' => null, 'gender' => $g, 'sort' => $i + 1]);
     }
+}
+
+/**
+ * v2: صور الطاقم الطبي من موقع ووردبريس السابق + إضافة فنيي المختبر والأشعة كبطاقات.
+ * الصور تُنسخ إلى مجلد الصور وتُصغَّر (WebP) حتى لا يعتمد الموقع على ملفات ووردبريس.
+ */
+const STAFF_PHOTOS = [
+    ['د. أحمد محسن', ''], ['د. سونيا السيّد', '-1'], ['د. بدور', '-2'], ['د. باتيا', '-18'], ['سعيد خان', '-3', 'فني مختبر', 'laboratory', 'M'],
+    ['د. أسامة', '-4'], ['د. ماريا', '-5'], ['د. إيناس منصور', '-17'], ['د. شاكيكالا', '-6'], ['نهى', '-7', 'فنية مختبر', 'laboratory', 'F'],
+    ['د. شيماء', '-8'], ['د. آرتي', '-16'], ['مصطفى', '-9', 'فني أشعة', 'radiology', 'M'], ['د. سلمى', '-10'], ['أحمد', '-11', 'فني مختبر', 'laboratory', 'M'],
+    ['د. أماني', '-15'], ['د. أسماء حمادة', '-12'], ['نسيبة', '-13', 'فنية مختبر', 'laboratory', 'F'], ['د. مشاعل المعمري', '-14'],
+];
+
+function import_staff_photo(string $suffix): ?string
+{
+    $src = dirname(ROOT_DIR) . '/wp-content/uploads/2026/03/تصميم-بدون-عنوان' . $suffix . '.png';
+    if (!is_file($src) || !function_exists('imagecreatefrompng')) return null;
+    $im = @imagecreatefrompng($src);
+    if (!$im) return null;
+    $w = imagesx($im); $h = imagesy($im);
+    $tw = min(420, $w); $th = (int)round($h * $tw / $w);
+    $dst = imagecreatetruecolor($tw, $th);
+    imagealphablending($dst, false);
+    imagesavealpha($dst, true);
+    imagefill($dst, 0, 0, imagecolorallocatealpha($dst, 0, 0, 0, 127));
+    imagecopyresampled($dst, $im, 0, 0, 0, 0, $tw, $th, $w, $h);
+    if (!is_dir(media_dir())) @mkdir(media_dir(), 0755, true);
+    $name = 'staff-' . substr(md5($suffix . 'gmc'), 0, 10);
+    if (function_exists('imagewebp')) { $ok = imagewebp($dst, media_dir() . "/$name.webp", 82); $name .= '.webp'; }
+    else { $ok = imagepng($dst, media_dir() . "/$name.png", 9); $name .= '.png'; }
+    return $ok ? '/media/' . $name : null;
+}
+
+function migrate_staff_photos(): void
+{
+    $sort = 100;
+    foreach (STAFF_PHOTOS as $row) {
+        [$name, $suffix] = $row;
+        $doc = one('SELECT id, photo FROM doctors WHERE name = ?', [$name]);
+        if (!$doc && isset($row[2])) {
+            $spec = val('SELECT id FROM specialties WHERE slug = ?', [$row[3]]);
+            $id = insert('doctors', ['name' => $name, 'title' => $row[2], 'specialty_id' => $spec ?: null, 'branch_id' => null,
+                'gender' => $row[4], 'bookable' => 0, 'sort' => $sort++]);
+            $doc = ['id' => $id, 'photo' => ''];
+        }
+        if (!$doc || $doc['photo'] !== '') continue;
+        try {
+            if ($photo = import_staff_photo($suffix)) q('UPDATE doctors SET photo = ? WHERE id = ?', [$photo, $doc['id']]);
+        } catch (Throwable $e) {
+            error_log('[GMC photos] ' . $e->getMessage());
+        }
+    }
+    if (setting('technicians') === DEFAULT_SETTINGS['technicians']) save_setting('technicians', '');
 }

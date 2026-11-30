@@ -19,7 +19,7 @@ foreach ($doctors as $d) if ($d['specialty_id']) $docSpecs[$d['specialty_slug']]
         <a href="/doctors" class="btn btn-ghost">تعرّف على أطبائنا</a>
       </div>
       <div class="trust">
-        <div><b><?= count($doctors) ?>+</b><small>طبيباً واستشارياً</small></div>
+        <div><b><?= count(array_filter($doctors, fn($d) => str_starts_with($d['name'], 'د.'))) ?>+</b><small>طبيباً واستشارياً</small></div>
         <div><b><?= count($specs) ?></b><small>تخصصات وخدمات</small></div>
         <div><b><?= e(setting('stat_satisfaction')) ?>%</b><small>رضا المرضى</small></div>
       </div>

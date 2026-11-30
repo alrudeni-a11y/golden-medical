@@ -1,0 +1,169 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * إنشاء الجداول وترقيتها. يعمل تلقائياً عند أول زيارة بعد كل تحديث.
+ * الجداول مكتوبة بصيغة MySQL وتُحوَّل تلقائياً إلى SQLite للتجربة المحلية.
+ */
+const SCHEMA_VERSION = 1;
+
+const SCHEMA_SQL = [
+    'settings' => 'CREATE TABLE IF NOT EXISTS settings (
+        name VARCHAR(64) NOT NULL PRIMARY KEY,
+        value TEXT NOT NULL)',
+    'users' => 'CREATE TABLE IF NOT EXISTS users (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        email VARCHAR(190) NOT NULL UNIQUE,
+        password_hash VARCHAR(255) NOT NULL,
+        role VARCHAR(20) NOT NULL DEFAULT \'RECEPTION\',
+        active TINYINT NOT NULL DEFAULT 1,
+        last_login DATETIME NULL,
+        created_at DATETIME NOT NULL)',
+    'branches' => 'CREATE TABLE IF NOT EXISTS branches (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        area VARCHAR(120) NOT NULL DEFAULT \'\',
+        phone VARCHAR(30) NOT NULL DEFAULT \'\',
+        mobile VARCHAR(30) NOT NULL DEFAULT \'\',
+        whatsapp VARCHAR(30) NOT NULL DEFAULT \'\',
+        map_url VARCHAR(500) NOT NULL DEFAULT \'\',
+        is_main TINYINT NOT NULL DEFAULT 0,
+        active TINYINT NOT NULL DEFAULT 1,
+        sort INT NOT NULL DEFAULT 0)',
+    'specialties' => 'CREATE TABLE IF NOT EXISTS specialties (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        slug VARCHAR(140) NOT NULL UNIQUE,
+        icon VARCHAR(20) NOT NULL DEFAULT \'steth\',
+        summary VARCHAR(300) NOT NULL DEFAULT \'\',
+        body TEXT NULL,
+        bookable TINYINT NOT NULL DEFAULT 1,
+        active TINYINT NOT NULL DEFAULT 1,
+        sort INT NOT NULL DEFAULT 0)',
+    'doctors' => 'CREATE TABLE IF NOT EXISTS doctors (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        title VARCHAR(160) NOT NULL DEFAULT \'\',
+        specialty_id INT UNSIGNED NULL,
+        branch_id INT UNSIGNED NULL,
+        gender CHAR(1) NOT NULL DEFAULT \'F\',
+        photo VARCHAR(255) NOT NULL DEFAULT \'\',
+        bio TEXT NULL,
+        days VARCHAR(20) NOT NULL DEFAULT \'0123456\',
+        bookable TINYINT NOT NULL DEFAULT 1,
+        active TINYINT NOT NULL DEFAULT 1,
+        sort INT NOT NULL DEFAULT 0,
+        FOREIGN KEY (specialty_id) REFERENCES specialties(id) ON DELETE SET NULL,
+        FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL)',
+    'bookings' => 'CREATE TABLE IF NOT EXISTS bookings (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        ref VARCHAR(16) NOT NULL UNIQUE,
+        branch_id INT UNSIGNED NULL,
+        specialty_id INT UNSIGNED NULL,
+        doctor_id INT UNSIGNED NULL,
+        visit_date DATE NOT NULL,
+        visit_time CHAR(5) NOT NULL,
+        visit_type VARCHAR(20) NOT NULL DEFAULT \'new\',
+        patient_name VARCHAR(120) NOT NULL,
+        phone VARCHAR(20) NOT NULL,
+        age INT NULL,
+        gender CHAR(1) NOT NULL DEFAULT \'M\',
+        notes TEXT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT \'pending\',
+        staff_note TEXT NULL,
+        ip VARCHAR(45) NOT NULL DEFAULT \'\',
+        created_at DATETIME NOT NULL,
+        updated_at DATETIME NULL,
+        FOREIGN KEY (branch_id) REFERENCES branches(id) ON DELETE SET NULL,
+        FOREIGN KEY (specialty_id) REFERENCES specialties(id) ON DELETE SET NULL,
+        FOREIGN KEY (doctor_id) REFERENCES doctors(id) ON DELETE SET NULL)',
+    'bookings_idx' => 'CREATE INDEX idx_bookings_slot ON bookings (visit_date, visit_time)',
+    'posts' => 'CREATE TABLE IF NOT EXISTS posts (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        title VARCHAR(200) NOT NULL,
+        slug VARCHAR(220) NOT NULL UNIQUE,
+        excerpt VARCHAR(400) NOT NULL DEFAULT \'\',
+        body TEXT NOT NULL,
+        image VARCHAR(255) NOT NULL DEFAULT \'\',
+        published TINYINT NOT NULL DEFAULT 1,
+        created_at DATETIME NOT NULL)',
+    'messages' => 'CREATE TABLE IF NOT EXISTS messages (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        phone VARCHAR(20) NOT NULL,
+        subject VARCHAR(160) NOT NULL DEFAULT \'\',
+        message TEXT NOT NULL,
+        is_read TINYINT NOT NULL DEFAULT 0,
+        ip VARCHAR(45) NOT NULL DEFAULT \'\',
+        created_at DATETIME NOT NULL)',
+];
+
+function ddl(string $sql): string
+{
+    if (db_driver() !== 'sqlite') {
+        return str_starts_with($sql, 'CREATE TABLE')
+            ? $sql . ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+            : $sql;
+    }
+    $sql = str_replace('INT UNSIGNED AUTO_INCREMENT PRIMARY KEY', 'INTEGER PRIMARY KEY AUTOINCREMENT', $sql);
+    $sql = str_replace('CREATE INDEX ', 'CREATE INDEX IF NOT EXISTS ', $sql);
+    return str_replace(' UNSIGNED', '', $sql);
+}
+
+function install_schema(): void
+{
+    foreach (SCHEMA_SQL as $sql) {
+        try { db()->exec(ddl($sql)); }
+        catch (PDOException $e) { if (!str_contains($e->getMessage(), 'Duplicate key name')) throw $e; }
+    }
+}
+
+function run_migrations(): void
+{
+    if ((int)setting('schema_version') >= SCHEMA_VERSION) return;
+    install_schema();
+    if ((int)val('SELECT COUNT(*) FROM specialties') === 0) seed_content();
+    save_setting('schema_version', (string)SCHEMA_VERSION);
+}
+
+/** المحتوى الأولي منقول من موقع ووردبريس السابق */
+function seed_content(): void
+{
+    $b1 = insert('branches', ['name' => 'فرع فلج الشراة', 'area' => 'ولاية الرستاق', 'phone' => '26897610', 'mobile' => '91451159',
+        'whatsapp' => '96891451159', 'map_url' => 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode('المجمع الذهبي الطبي فلج الشراة الرستاق'),
+        'is_main' => 1, 'sort' => 1]);
+    $b2 = insert('branches', ['name' => 'فرع العراقي', 'area' => 'ولاية الرستاق', 'phone' => '22842718', 'mobile' => '79912661',
+        'whatsapp' => '96879912661', 'map_url' => 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode('المجمع الذهبي الطبي العراقي الرستاق'),
+        'is_main' => 0, 'sort' => 2]);
+
+    $specs = [
+        ['الطب العام', 'gp', 'steth', 'تشخيص وعلاج الحالات المرضية الشائعة والفحوصات الدورية للكبار.'],
+        ['طب الأطفال', 'pediatrics', 'baby', 'رعاية صحية شاملة لأطفالك من الولادة حتى المراهقة.'],
+        ['النساء والولادة', 'obgyn', 'women', 'متابعة الحمل والصحة الإنجابية ورعاية المرأة في كل مراحلها.'],
+        ['الأنف والأذن والحنجرة', 'ent', 'ent', 'تشخيص وعلاج مشاكل السمع والجيوب الأنفية والحلق.'],
+        ['الأسنان', 'dental', 'tooth', 'علاج وتجميل الأسنان وتنظيفها والعناية بصحة الفم.'],
+        ['العيون', 'ophthalmology', 'eye', 'فحص النظر وتشخيص أمراض العيون على يد استشاري متخصص.'],
+        ['العلاج الطبيعي', 'physiotherapy', 'physio', 'برامج تأهيل لآلام الظهر والمفاصل والإصابات الرياضية.'],
+        ['المختبر الطبي', 'laboratory', 'lab', 'تحاليل مخبرية شاملة بأجهزة حديثة ونتائج دقيقة.'],
+        ['الأشعة', 'radiology', 'xray', 'تصوير إشعاعي تشخيصي بإشراف فني أشعة مختص.'],
+        ['فحص العمالة الوافدة', 'expat-screening', 'id', 'إجراءات فحص العمالة الوافدة بسرعة وسهولة.'],
+    ];
+    $ids = [];
+    foreach ($specs as $i => [$name, $slug, $icon, $sum]) {
+        $ids[$slug] = insert('specialties', ['name' => $name, 'slug' => $slug, 'icon' => $icon, 'summary' => $sum, 'sort' => $i + 1]);
+    }
+
+    $docs = [
+        ['د. سونيا السيّد', 'طبيبة عامة', 'gp', 'F'], ['د. أسامة', 'طبيب عام', 'gp', 'M'], ['د. شاكيكالا', 'طبيبة عامة', 'gp', 'F'],
+        ['د. آرتي', 'طبيبة عامة', 'gp', 'F'], ['د. سلمى', 'طبيبة عامة', 'gp', 'F'],
+        ['د. شيماء', 'أخصائية أطفال', 'pediatrics', 'F'],
+        ['د. ماريا', 'أخصائية نساء وولادة', 'obgyn', 'F'], ['د. أسماء حمادة', 'أخصائية نساء وولادة', 'obgyn', 'F'],
+        ['د. بدور', 'طبيبة أسنان', 'dental', 'F'], ['د. أماني', 'طبيبة أسنان', 'dental', 'F'], ['د. مشاعل المعمري', 'طبيبة أسنان', 'dental', 'F'],
+        ['د. باتيا', 'استشاري أول عيون', 'ophthalmology', 'M'],
+        ['د. أحمد محسن', 'أخصائي علاج طبيعي', 'physiotherapy', 'M'], ['د. إيناس منصور', 'أخصائية علاج طبيعي', 'physiotherapy', 'F'],
+    ];
+    foreach ($docs as $i => [$name, $title, $spec, $g]) {
+        insert('doctors', ['name' => $name, 'title' => $title, 'specialty_id' => $ids[$spec], 'branch_id' => null, 'gender' => $g, 'sort' => $i + 1]);
+    }
+}

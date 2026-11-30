@@ -120,6 +120,23 @@ foreach (['/clinics' => '/specialties', '/medical-staff' => '/doctors', '/locati
     route('GET', $old, function () use ($new) { header('Location: ' . $new, true, 301); exit; });
 }
 
+route('GET', '/brand/{kind}.png', function (string $kind) {
+    if (!in_array($kind, ['mark', 'logo', 'icon'], true)) not_found();
+    $f = brand_build($kind) ?? not_found();
+    header('Content-Type: image/png');
+    header('Cache-Control: public, max-age=604800');
+    header('Content-Length: ' . filesize($f));
+    readfile($f);
+});
+
+route('GET', '/favicon.ico', function () {
+    $f = has_logo() ? brand_build('icon') : null;
+    if (!$f) { http_response_code(204); exit; }
+    header('Content-Type: image/png');
+    header('Cache-Control: public, max-age=604800');
+    readfile($f);
+});
+
 route('GET', '/media/{name}', function (string $name) {
     if (!preg_match('/^[\w-]+\.(jpg|png|webp)$/', $name, $m)) not_found();
     $file = media_dir() . '/' . $name;

@@ -12,7 +12,7 @@ $link = function (string $href, string $label, int $badge = 0) use ($path) {
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
+<meta name="robots" content="noindex"><?php if (has_logo()): ?><link rel="icon" type="image/png" href="/brand/icon.png"><?php endif; ?>
 <title><?= e($pageTitle) ?> | لوحة التحكم</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@600&display=swap" rel="stylesheet">
@@ -25,7 +25,7 @@ $link = function (string $href, string $label, int $badge = 0) use ($path) {
 <div class="mtop"><b><?= e(setting('site_name')) ?></b><button onclick="document.querySelector('.side').classList.toggle('open')" aria-label="القائمة">☰</button></div>
 <div class="shell">
   <aside class="side">
-    <a class="brand" href="/admin"><i>+</i><span><?= e(setting('site_name')) ?></span></a>
+    <a class="brand" href="/admin"><?php if (has_logo()): ?><i style="background:#fff"><img src="/brand/mark.png" alt="" style="width:26px;height:26px;object-fit:contain"></i><?php else: ?><i>+</i><?php endif; ?><span><?= e(setting('site_name')) ?></span></a>
     <?= $link('/admin', 'الرئيسية') ?>
     <?= $link('/admin/bookings', 'الحجوزات', $pending) ?>
     <?= $link('/admin/messages', 'الرسائل', $unread) ?>

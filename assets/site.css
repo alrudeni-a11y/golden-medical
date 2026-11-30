@@ -337,3 +337,8 @@ footer .brand-txt b{color:var(--white)}
 @media (max-width:1024px){.contact-grid{grid-template-columns:1fr}}
 @media print{.topbar,header.nav,footer,.fab,.mbar,.success-actions{display:none!important}}
 .spec{display:block}
+/* ===== Logo ===== */
+.brand-mark.has-logo{background:#fff;border:1px solid var(--line);box-shadow:0 6px 16px -10px rgba(11,59,60,.4)}
+.brand-mark.has-logo::after{display:none}
+.brand-mark.has-logo img{width:80%;height:80%;object-fit:contain}
+footer .brand-mark.has-logo{border-color:transparent}

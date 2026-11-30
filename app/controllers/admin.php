@@ -319,6 +319,13 @@ route('POST', '/admin/settings', function () {
     foreach (settings_groups() as $fields) foreach ($fields as $k => $_) {
         if (isset($_POST[$k])) save_setting($k, mb_substr(post($k), 0, 2000));
     }
+    try {
+        if ($logo = upload_image('logo')) save_setting('logo_file', $logo);
+        elseif (isset($_POST['logo_reset'])) save_setting('logo_file', '');
+    } catch (RuntimeException $e) {
+        flash($e->getMessage(), 'error');
+        redirect('/admin/settings');
+    }
     flash('تم حفظ الإعدادات.');
     redirect('/admin/settings');
 });

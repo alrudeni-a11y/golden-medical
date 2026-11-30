@@ -15,6 +15,7 @@ if (!config_path()) {
 
 require APP_DIR . '/schema.php';
 require APP_DIR . '/booking.php';
+require APP_DIR . '/brand.php';
 
 start_session();
 run_migrations();

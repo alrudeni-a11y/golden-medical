@@ -21,7 +21,7 @@ $desc = $metaDesc ?? setting('tagline') . ' – ' . implode('، ', array_column(
 <meta property="og:description" content="<?= e(mb_substr($desc, 0, 300)) ?>">
 <meta property="og:locale" content="ar_OM">
 <meta name="theme-color" content="#0B3B3C">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230B3B3C'/%3E%3Cpath d='M12 6v12M6 12h12' stroke='%23E7C877' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
+<?php if (has_logo()): ?><link rel="icon" type="image/png" href="/brand/icon.png?v=<?= e(substr(md5(setting('logo_file')), 0, 6)) ?>"><link rel="apple-touch-icon" href="/brand/mark.png"><meta property="og:image" content="<?= e(base_url()) ?>/brand/logo.png"><?php else: ?><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230B3B3C'/%3E%3Cpath d='M12 6v12M6 12h12' stroke='%23E7C877' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E"><?php endif; ?>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Readex+Pro:wght@500;600;700&display=swap" rel="stylesheet">
@@ -47,7 +47,7 @@ $desc = $metaDesc ?? setting('tagline') . ' – ' . implode('، ', array_column(
 <header class="nav" id="nav">
   <div class="wrap">
     <a href="/" class="brand" aria-label="<?= e($siteName) ?>">
-      <span class="brand-mark"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#E7C877" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+      <?= brand_mark_html() ?>
       <span class="brand-txt"><b><?= e($siteName) ?></b><small><?= e(setting('site_name_en')) ?></small></span>
     </a>
     <nav class="menu" id="menu">
@@ -82,7 +82,7 @@ $desc = $metaDesc ?? setting('tagline') . ' – ' . implode('، ', array_column(
     <div class="foot">
       <div>
         <div class="brand" style="margin-bottom:1rem">
-          <span class="brand-mark"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#E7C877" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+          <?= brand_mark_html() ?>
           <span class="brand-txt"><b><?= e($siteName) ?></b><small><?= e(setting('site_name_en')) ?></small></span>
         </div>
         <p style="font-size:.92rem;max-width:300px"><?= e(setting('tagline')) ?>، بجودة ورحمة وشفافية.</p>

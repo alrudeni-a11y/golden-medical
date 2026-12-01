@@ -39,7 +39,7 @@ $link = function (string $href, string $label, int $badge = 0) use ($path) {
       <?= $link('/admin/users', 'فريق العمل') ?>
     <?php endif; ?>
     <div class="sep">الحساب</div>
-    <?= $link('/admin/account', $me['name']) ?>
+    <?= $link('/admin/account', 'حسابي وكلمة المرور') ?>
     <a class="nl" href="/" target="_blank">عرض الموقع ↗</a>
     <form method="post" action="/admin/logout"><?= csrf_field() ?><button>تسجيل الخروج</button></form>
   </aside>

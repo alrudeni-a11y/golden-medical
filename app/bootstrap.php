@@ -238,8 +238,9 @@ function current_user(): ?array
     static $u = false;
     if ($u !== false) return $u;
     $id = $_SESSION['uid'] ?? null;
-    $u = $id ? one('SELECT id, name, email, role, active FROM users WHERE id = ?', [$id]) : null;
-    if ($u && !$u['active']) { unset($_SESSION['uid']); $u = null; }
+    $u = $id ? one('SELECT id, name, email, role, active, pw_version FROM users WHERE id = ?', [$id]) : null;
+    // حساب معطّل أو تغيّرت كلمة مروره من جهاز آخر: خروج
+    if ($u && (!$u['active'] || (int)$u['pw_version'] !== (int)($_SESSION['pwv'] ?? 0))) { unset($_SESSION['uid'], $_SESSION['pwv']); $u = null; }
     return $u;
 }
 

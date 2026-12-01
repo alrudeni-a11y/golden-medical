@@ -5,7 +5,7 @@ declare(strict_types=1);
  * إنشاء الجداول وترقيتها. يعمل تلقائياً عند أول زيارة بعد كل تحديث.
  * الجداول مكتوبة بصيغة MySQL وتُحوَّل تلقائياً إلى SQLite للتجربة المحلية.
  */
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 const SCHEMA_SQL = [
     'settings' => 'CREATE TABLE IF NOT EXISTS settings (
@@ -21,6 +21,7 @@ const SCHEMA_SQL = [
         last_login DATETIME NULL,
         reset_hash VARCHAR(64) NULL,
         reset_expires DATETIME NULL,
+        pw_version INT NOT NULL DEFAULT 0,
         created_at DATETIME NOT NULL)',
     'branches' => 'CREATE TABLE IF NOT EXISTS branches (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -143,6 +144,8 @@ function run_migrations(): void
             if (!column_exists('users', $col)) db()->exec("ALTER TABLE users ADD COLUMN $col $type");
         }
     }
+    // v4: إصدار كلمة المرور (لإنهاء الجلسات الأخرى عند تغييرها)
+    if ($from < 4 && !column_exists('users', 'pw_version')) db()->exec('ALTER TABLE users ADD COLUMN pw_version INT NOT NULL DEFAULT 0');
     save_setting('schema_version', (string)SCHEMA_VERSION);
 }
 

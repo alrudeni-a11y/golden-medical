@@ -22,6 +22,7 @@ route('POST', '/admin/login', function () {
     }
     session_regenerate_id(true);
     $_SESSION['uid'] = (int)$u['id'];
+    $_SESSION['pwv'] = (int)($u['pw_version'] ?? 0);
     unset($_SESSION['login_fails']);
     q('UPDATE users SET last_login = ?, reset_hash = NULL, reset_expires = NULL WHERE id = ?', [date('Y-m-d H:i:s'), $u['id']]);
     $to = $_SESSION['after_login'] ?? '/admin';
@@ -84,11 +85,11 @@ route('POST', '/admin/reset/{token}', function (string $token) {
     $u = reset_user($token);
     if (!$u) { flash('الرابط غير صالح أو انتهت صلاحيته. اطلب رابطاً جديداً.', 'error'); redirect('/admin/forgot'); }
     $p = $_POST['password'] ?? '';
-    if (!is_string($p) || mb_strlen($p) < 8 || $p !== ($_POST['confirm'] ?? null)) {
-        flash('كلمة المرور 8 أحرف على الأقل، ويجب أن تتطابق مع التأكيد.', 'error');
+    if (!is_string($p) || ($perr = password_problem($p, (string)($_POST['confirm'] ?? '')))) {
+        flash($perr ?? 'كلمة المرور غير صالحة.', 'error');
         redirect('/admin/reset/' . $token);
     }
-    update('users', (int)$u['id'], ['password_hash' => password_hash($p, PASSWORD_DEFAULT), 'reset_hash' => null, 'reset_expires' => null]);
+    set_password((int)$u['id'], $p);
     unset($_SESSION['login_fails']);
     flash('تم تعيين كلمة المرور الجديدة. سجّل الدخول الآن.');
     redirect('/admin/login');
@@ -396,51 +397,97 @@ route('POST', '/admin/settings', function () {
 });
 
 /* ================= الفريق والحساب ================= */
+function password_problem(string $p, string $confirm): ?string
+{
+    if (mb_strlen($p) < 8) return 'كلمة المرور 8 أحرف على الأقل.';
+    if ($p !== $confirm) return 'كلمة المرور وتأكيدها غير متطابقين.';
+    if (!preg_match('/\d/', $p) || !preg_match('/\p{L}/u', $p)) return 'كلمة المرور يجب أن تحتوي على حروف وأرقام.';
+    return null;
+}
+
+/** تغيير كلمة المرور يُخرج المستخدم من كل الأجهزة الأخرى */
+function set_password(int $userId, string $plain): void
+{
+    q('UPDATE users SET password_hash = ?, pw_version = pw_version + 1, reset_hash = NULL, reset_expires = NULL WHERE id = ?',
+        [password_hash($plain, PASSWORD_DEFAULT), $userId]);
+    if ((int)($_SESSION['uid'] ?? 0) === $userId) $_SESSION['pwv'] = (int)val('SELECT pw_version FROM users WHERE id = ?', [$userId]);
+}
+
 route('GET', '/admin/users', function () {
     require_staff('ADMIN');
     render('admin/users', ['rows' => all('SELECT id, name, email, role, active, last_login FROM users ORDER BY id')], 'فريق العمل');
 });
 
 route('POST', '/admin/users', function () {
-    $me = require_staff('ADMIN');
-    $id = (int)post('id');
+    require_staff('ADMIN');
     $email = mb_strtolower(post('email'));
     $role = isset(ROLES[post('role')]) ? post('role') : 'RECEPTION';
-    if ($id) {
-        if ($id === (int)$me['id'] && ($role !== 'ADMIN' || !isset($_POST['active']))) {
-            flash('لا يمكنك إلغاء صلاحيتك أو تعطيل حسابك.', 'error');
-            redirect('/admin/users');
-        }
-        update('users', $id, ['role' => $role, 'active' => isset($_POST['active']) ? 1 : 0]);
-        if (post('password') !== '') {
-            if (mb_strlen(post('password')) < 8) { flash('كلمة المرور 8 أحرف على الأقل.', 'error'); redirect('/admin/users'); }
-            update('users', $id, ['password_hash' => password_hash(post('password'), PASSWORD_DEFAULT)]);
-        }
-        flash('تم التحديث.');
+    if (mb_strlen(post('name')) < 2 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        flash('أدخل الاسم وبريداً صحيحاً.', 'error');
         redirect('/admin/users');
     }
-    if (mb_strlen(post('name')) < 2 || !filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen(post('password')) < 8) {
-        flash('أدخل الاسم والبريد وكلمة مرور من 8 أحرف على الأقل.', 'error');
-        redirect('/admin/users');
-    }
+    if ($err = password_problem($_POST['password'] ?? '', $_POST['confirm'] ?? '')) { flash($err, 'error'); redirect('/admin/users'); }
     if (val('SELECT 1 FROM users WHERE email = ?', [$email])) { flash('البريد مستخدم مسبقاً.', 'error'); redirect('/admin/users'); }
-    insert('users', ['name' => post('name'), 'email' => $email, 'password_hash' => password_hash(post('password'), PASSWORD_DEFAULT),
+    insert('users', ['name' => post('name'), 'email' => $email, 'password_hash' => password_hash($_POST['password'], PASSWORD_DEFAULT),
         'role' => $role, 'active' => 1, 'created_at' => date('Y-m-d H:i:s')]);
     flash('تمت إضافة المستخدم.');
     redirect('/admin/users');
 });
 
+route('GET', '/admin/users/{id}', function (string $id) {
+    require_staff('ADMIN');
+    $u = one('SELECT id, name, email, role, active, last_login, created_at FROM users WHERE id = ?', [(int)$id]) ?? not_found();
+    render('admin/user_edit', ['u' => $u], 'تعديل مستخدم');
+});
+
+route('POST', '/admin/users/{id}', function (string $id) {
+    $me = require_staff('ADMIN');
+    $u = one('SELECT * FROM users WHERE id = ?', [(int)$id]) ?? not_found();
+    $self = (int)$u['id'] === (int)$me['id'];
+    $back = '/admin/users/' . $u['id'];
+
+    $email = mb_strtolower(post('email'));
+    $role = isset(ROLES[post('role')]) ? post('role') : $u['role'];
+    $active = isset($_POST['active']) ? 1 : 0;
+    if (mb_strlen(post('name')) < 2 || !filter_var($email, FILTER_VALIDATE_EMAIL)) { flash('أدخل الاسم وبريداً صحيحاً.', 'error'); redirect($back); }
+    if (val('SELECT 1 FROM users WHERE email = ? AND id <> ?', [$email, $u['id']])) { flash('البريد مستخدم لحساب آخر.', 'error'); redirect($back); }
+    if ($self && ($role !== 'ADMIN' || !$active)) { flash('لا يمكنك إلغاء صلاحية المدير أو تعطيل حسابك بنفسك.', 'error'); redirect($back); }
+    if (!$self && $u['role'] === 'ADMIN' && ($role !== 'ADMIN' || !$active)
+        && (int)val("SELECT COUNT(*) FROM users WHERE role = 'ADMIN' AND active = 1") <= 1) {
+        flash('يجب أن يبقى مدير واحد نشط على الأقل.', 'error'); redirect($back);
+    }
+    $newPass = $_POST['password'] ?? '';
+    if ($newPass !== '' && ($err = password_problem($newPass, $_POST['confirm'] ?? ''))) { flash($err, 'error'); redirect($back); }
+
+    update('users', (int)$u['id'], ['name' => post('name'), 'email' => $email, 'role' => $role, 'active' => $active]);
+    if (!$active && !$self) q('UPDATE users SET pw_version = pw_version + 1 WHERE id = ?', [$u['id']]);
+    if ($newPass !== '') set_password((int)$u['id'], $newPass);
+    flash($newPass !== '' ? 'تم الحفظ، وتغيّرت كلمة المرور. سيُطلب من المستخدم الدخول بها من جديد.' : 'تم الحفظ.');
+    redirect('/admin/users');
+});
+
 route('GET', '/admin/account', function () {
-    require_staff();
-    render('admin/account', [], 'حسابي');
+    $me = require_staff();
+    render('admin/account', ['me' => $me], 'حسابي');
 });
 
 route('POST', '/admin/account', function () {
     $me = require_staff();
     $u = one('SELECT * FROM users WHERE id = ?', [$me['id']]);
-    if (!password_verify(post('current'), $u['password_hash'])) { flash('كلمة المرور الحالية غير صحيحة.', 'error'); redirect('/admin/account'); }
-    if (mb_strlen(post('new')) < 8 || post('new') !== post('confirm')) { flash('كلمة المرور الجديدة 8 أحرف على الأقل ويجب أن تتطابق.', 'error'); redirect('/admin/account'); }
-    update('users', (int)$me['id'], ['password_hash' => password_hash(post('new'), PASSWORD_DEFAULT)]);
-    flash('تم تغيير كلمة المرور.');
+    if (!password_verify($_POST['current'] ?? '', $u['password_hash'])) { flash('كلمة المرور الحالية غير صحيحة.', 'error'); redirect('/admin/account'); }
+
+    if (post('action') === 'profile') {
+        $email = mb_strtolower(post('email'));
+        if (mb_strlen(post('name')) < 2 || !filter_var($email, FILTER_VALIDATE_EMAIL)) { flash('أدخل الاسم وبريداً صحيحاً.', 'error'); redirect('/admin/account'); }
+        if (val('SELECT 1 FROM users WHERE email = ? AND id <> ?', [$email, $u['id']])) { flash('البريد مستخدم لحساب آخر.', 'error'); redirect('/admin/account'); }
+        update('users', (int)$u['id'], ['name' => post('name'), 'email' => $email]);
+        flash('تم تحديث بياناتك.');
+        redirect('/admin/account');
+    }
+
+    if ($err = password_problem($_POST['new'] ?? '', $_POST['confirm'] ?? '')) { flash($err, 'error'); redirect('/admin/account'); }
+    if (password_verify($_POST['new'], $u['password_hash'])) { flash('كلمة المرور الجديدة مطابقة للحالية.', 'error'); redirect('/admin/account'); }
+    set_password((int)$u['id'], $_POST['new']);
+    flash('تم تغيير كلمة المرور، وخرجت جلساتك على الأجهزة الأخرى.');
     redirect('/admin/account');
 });
